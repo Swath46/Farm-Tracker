@@ -1,82 +1,164 @@
-"use client";
+'use client'
 
-import { useMemo, useState } from "react";
-import { sampleFields, sampleSchedule } from "@/lib/sample-data";
-import { KpiCard } from "@/components/kpi-card";
-import { WorkspaceToggle } from "@/components/workspace-toggle";
-import { RoleToggle } from "@/components/role-toggle";
-import { SchedulerTable } from "@/components/scheduler-table";
-import { WeatherCard } from "@/components/weather-card";
-import { FarmForm } from "@/components/farm-form";
-import { MapEditor } from "@/components/map-editor";
-import { FieldBoundary, Role, Workspace } from "@/types";
+import { useState } from 'react'
+import { supabase } from '@/lib/supabase'
 
-export default function HomePage() {
-  const [workspace, setWorkspace] = useState<Workspace>("farmer");
-  const [role, setRole] = useState<Role>("admin");
-  const [draftBoundary, setDraftBoundary] = useState<FieldBoundary | undefined>(undefined);
+export default function Home() {
+  const [farmName, setFarmName] = useState('')
+  const [workspace, setWorkspace] = useState('farmer')
+  const [fieldName, setFieldName] = useState('')
+  const [crop, setCrop] = useState('')
+  const [notes, setNotes] = useState('')
+  const [acres, setAcres] = useState('')
+  const [message, setMessage] = useState('')
 
-  const workspaceFields = useMemo(
-    () => sampleFields.filter((field) => field.workspace === workspace),
-    [workspace]
-  );
+  async function handleSave() {
+    setMessage('Saving...')
+
+    if (!farmName || !fieldName) {
+      setMessage('Farm name and field name are required.')
+      return
+    }
+
+    try {
+      // 1. Check if the farm already exists
+      const { data: existingFarm, error: farmLookupError } = await supabase
+        .from('farms')
+        .select('id')
+        .eq('name', farmName)
+        .eq('workspace', workspace)
+        .maybeSingle()
+
+      if (farmLookupError) {
+        setMessage(`Error finding farm: ${farmLookupError.message}`)
+        return
+      }
+
+      let farmId = existingFarm?.id
+
+      // 2. Create the farm if it does not exist
+      if (!farmId) {
+        const { data: newFarm, error: farmInsertError } = await supabase
+          .from('farms')
+          .insert({
+            name: farmName,
+            workspace,
+          })
+          .select('id')
+          .single()
+
+        if (farmInsertError) {
+          setMessage(`Error creating farm: ${farmInsertError.message}`)
+          return
+        }
+
+        farmId = newFarm.id
+      }
+
+      // 3. Create the field
+      const { error: fieldInsertError } = await supabase.from('fields').insert({
+        farm_id: farmId,
+        name: fieldName,
+        crop,
+        notes,
+        acres: acres ? Number(acres) : null,
+        boundary_geojson: null,
+      })
+
+      if (fieldInsertError) {
+        setMessage(`Error saving field: ${fieldInsertError.message}`)
+        return
+      }
+
+      setMessage('Farm and field saved successfully!')
+
+      setFieldName('')
+      setCrop('')
+      setNotes('')
+      setAcres('')
+    } catch (e: any) {
+      setMessage(`Unexpected error: ${e.message}`)
+    }
+  }
 
   return (
-    <main className="stack">
-      <div className="hero">
-        <div>
-          <h1>Farm and Research Tracker</h1>
-          <p>
-            Free-first starter app with separate farmer and research workspaces, each supporting
-            admins, agents, and users.
-          </p>
-        </div>
-        <div className="stack">
-          <WorkspaceToggle workspace={workspace} setWorkspace={setWorkspace} />
-          <RoleToggle role={role} setRole={setRole} />
-        </div>
-      </div>
+    <main style={{ padding: 40, maxWidth: 700 }}>
+      <h1>Farm Tracker</h1>
+      <p>Supabase connected successfully.</p>
 
-      <div className="kpis">
-        <KpiCard label="Workspace" value={workspace} />
-        <KpiCard label="Role" value={role} />
-        <KpiCard label="Saved sample fields" value={String(workspaceFields.length)} />
-        <KpiCard label="Planned sample events" value={String(sampleSchedule.filter((s) => s.workspace === workspace).length)} />
-      </div>
+      <div style={{ display: 'grid', gap: 12, marginTop: 24 }}>
+        <label>
+          Farm name
+          <br />
+          <input
+            value={farmName}
+            onChange={(e) => setFarmName(e.target.value)}
+            style={{ width: '100%', padding: 8 }}
+          />
+        </label>
 
-      <div className="grid cols-2">
-        <MapEditor workspace={workspace} onBoundaryChange={setDraftBoundary} />
-        <div className="stack">
-          <FarmForm latestBoundary={draftBoundary} workspace={workspace} role={role} />
-          <WeatherCard />
-        </div>
-      </div>
+        <label>
+          Workspace
+          <br />
+          <select
+            value={workspace}
+            onChange={(e) => setWorkspace(e.target.value)}
+            style={{ width: '100%', padding: 8 }}
+          >
+            <option value="farmer">farmer</option>
+            <option value="research">research</option>
+          </select>
+        </label>
 
-      <SchedulerTable items={sampleSchedule} workspace={workspace} role={role} />
+        <label>
+          Field name
+          <br />
+          <input
+            value={fieldName}
+            onChange={(e) => setFieldName(e.target.value)}
+            style={{ width: '100%', padding: 8 }}
+          />
+        </label>
 
-      <div className="card">
-        <h2>Sample records</h2>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Workspace</th>
-              <th>Crop / Trial</th>
-              <th>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {workspaceFields.map((field) => (
-              <tr key={field.id}>
-                <td>{field.name}</td>
-                <td>{field.workspace}</td>
-                <td>{field.cropOrTrial}</td>
-                <td>{field.notes}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <label>
+          Crop
+          <br />
+          <input
+            value={crop}
+            onChange={(e) => setCrop(e.target.value)}
+            style={{ width: '100%', padding: 8 }}
+          />
+        </label>
+
+        <label>
+          Acres
+          <br />
+          <input
+            value={acres}
+            onChange={(e) => setAcres(e.target.value)}
+            style={{ width: '100%', padding: 8 }}
+          />
+        </label>
+
+        <label>
+          Notes
+          <br />
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            style={{ width: '100%', padding: 8, minHeight: 100 }}
+          />
+        </label>
+
+        <button
+          onClick={handleSave}
+          style={{ padding: 12, cursor: 'pointer' }}
+        >
+          Save field record
+        </button>
+
+        {message && <p>{message}</p>}
       </div>
     </main>
-  );
+  )
 }
